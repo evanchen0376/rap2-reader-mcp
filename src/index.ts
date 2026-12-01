@@ -1,11 +1,30 @@
+#!/usr/bin/env node
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { McpServer } from '@modelcontextprotocol/server';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import * as z from 'zod/v4';
 import { Rap2Client, type JSONObject } from './rap2.js';
+import { createCookieProvider, resolveSessionFilePath } from './session.js';
+
+const baseUrl = process.env.RAP2_BASE_URL ?? '';
+const sessionFile = resolveSessionFilePath();
+const cookieProvider = createCookieProvider({
+  sessionFile,
+  fallbackCookie: process.env.RAP2_COOKIE ?? '',
+  expectedBaseUrl: baseUrl,
+});
+
+const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const loginCommand = baseUrl.trim()
+  ? `npm --prefix ${projectRoot} run login -- --base-url ${baseUrl.trim()}`
+  : `npm --prefix ${projectRoot} run login -- --base-url <RAP2_BASE_URL>`;
+const loginHint = `请在终端运行以下登录命令（会弹出可见浏览器窗口供你输入验证码，完成后直接重试，无需重启 MCP 客户端）：\n${loginCommand}`;
 
 const client = new Rap2Client({
-  baseUrl: process.env.RAP2_BASE_URL ?? '',
-  cookie: process.env.RAP2_COOKIE ?? '',
+  baseUrl,
+  getCookie: () => cookieProvider.getCookie(),
+  loginHint,
   timeoutMs: Number(process.env.RAP2_TIMEOUT_MS || 15000),
 });
 
@@ -26,6 +45,25 @@ async function safeRun(action: () => Promise<JSONObject>) {
 
 function createServer(): McpServer {
   const server = new McpServer({ name: 'rap2-reader', version: '1.0.0' });
+
+  server.registerTool('get_auth_status', {
+    description: '只读：检查当前 RAP2 登录会话状态、会话来源与过期提示（不返回任何 Cookie 明文）。',
+    inputSchema: z.object({}),
+  }, async () =>
+    safeRun(async () => {
+      const localStatus = cookieProvider.getStatus();
+      const remoteCheck = await client.checkAuthStatus();
+      return {
+        authenticated: remoteCheck.authenticated,
+        message: remoteCheck.message,
+        source: localStatus.source,
+        sessionFile: localStatus.sessionFile,
+        updatedAt: localStatus.updatedAt ?? null,
+        cookieNames: localStatus.cookieNames,
+        account: remoteCheck.account ?? localStatus.account ?? null,
+        loginCommand,
+      };
+    }));
 
   server.registerTool('list_repositories', {
     description: '只读：查询 RAP2 仓库列表；可按仓库名筛选和分页。',

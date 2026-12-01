@@ -57,3 +57,64 @@ test('full nested request / response trees are preserved', async () => {
   assert.equal((result.requestProperties as any[])[0].children[0].name, 'name');
   assert.equal(result.token, undefined);
 });
+
+test('dynamic cookie provider picks up refreshed session without recreating client', async () => {
+  let currentCookie = 'koa.sid=old; koa.sid.sig=s1';
+  const seenCookies: string[] = [];
+  const client = new Rap2Client({
+    baseUrl: 'http://localhost:38080',
+    getCookie: () => currentCookie,
+    loginHint: '请执行 npm run login',
+    fetcher: async (_input, init) => {
+      const cookie = (init?.headers as Record<string, string>).Cookie;
+      seenCookies.push(cookie);
+      if (cookie.includes('koa.sid=old')) return fake({ errMsg: 'expired' }, 401);
+      return fake({ data: [] });
+    },
+  });
+
+  await assert.rejects(() => client.listRepositories(), /请执行 npm run login/);
+  currentCookie = '_ga=GA1.1.123; koa.sid=new; koa.sid.sig=s2';
+  const res = await client.listRepositories();
+  assert.deepEqual(res.repositories, []);
+  assert.deepEqual(seenCookies, ['koa.sid=old; koa.sid.sig=s1', 'koa.sid=new; koa.sid.sig=s2']);
+});
+
+test('missing cookie throws actionable login hint', async () => {
+  const client = new Rap2Client({
+    baseUrl: 'http://localhost:38080',
+    loginHint: '请先登录',
+  });
+  await assert.rejects(() => client.listRepositories(), /缺少有效的 RAP2 登录会话[\s\S]*请先登录/);
+});
+
+test('checkAuthStatus handles missing, valid, and expired sessions', async () => {
+  const emptyClient = new Rap2Client({
+    baseUrl: 'http://localhost:38080',
+    loginHint: '请登录',
+  });
+  const emptyStatus = await emptyClient.checkAuthStatus();
+  assert.equal(emptyStatus.authenticated, false);
+  assert.match(emptyStatus.message, /请登录/);
+
+  let authed = true;
+  const client = new Rap2Client({
+    baseUrl: 'http://localhost:38080',
+    cookie: 'koa.sid=abc',
+    loginHint: '请重新登录',
+    fetcher: async () => (
+      authed
+        ? fake({ data: { id: 12, fullname: '张三', email: 'zhangsan@example.com' } })
+        : fake({ isOk: false, errMsg: 'not login' }, 401)
+    ),
+  });
+
+  const valid = await client.checkAuthStatus();
+  assert.equal(valid.authenticated, true);
+  assert.deepEqual(valid.account, { id: 12, fullname: '张三', email: 'zhangsan@example.com' });
+
+  authed = false;
+  const expired = await client.checkAuthStatus();
+  assert.equal(expired.authenticated, false);
+  assert.match(expired.message, /请重新登录/);
+});
