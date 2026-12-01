@@ -6,8 +6,10 @@ import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import * as z from 'zod/v4';
 import { Rap2Client, type JSONObject } from './rap2.js';
 import { createCookieProvider, resolveSessionFilePath } from './session.js';
+import { DEFAULT_SYNC_HOST, DEFAULT_SYNC_PORT, startSyncServer } from './sync-server.js';
 
 const baseUrl = process.env.RAP2_BASE_URL ?? '';
+const loginUrl = process.env.RAP2_LOGIN_URL ?? '';
 const sessionFile = resolveSessionFilePath();
 const cookieProvider = createCookieProvider({
   sessionFile,
@@ -15,11 +17,16 @@ const cookieProvider = createCookieProvider({
   expectedBaseUrl: baseUrl,
 });
 
+const rawSyncPort = process.env.RAP2_SYNC_PORT;
+const parsedSyncPort = rawSyncPort === undefined ? DEFAULT_SYNC_PORT : Number(rawSyncPort);
+const syncPort = Number.isFinite(parsedSyncPort) && parsedSyncPort >= 0 ? parsedSyncPort : DEFAULT_SYNC_PORT;
+
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const loginCommand = baseUrl.trim()
-  ? `npm --prefix ${projectRoot} run login -- --base-url ${baseUrl.trim()}`
-  : `npm --prefix ${projectRoot} run login -- --base-url <RAP2_BASE_URL>`;
-const loginHint = `请在终端运行以下登录命令（会弹出可见浏览器窗口供你输入验证码，完成后直接重试，无需重启 MCP 客户端）：\n${loginCommand}`;
+const extensionDir = path.join(projectRoot, 'chrome-extension');
+const syncEndpoint = syncPort > 0 ? `http://${DEFAULT_SYNC_HOST}:${syncPort}` : null;
+const loginHint = syncEndpoint
+  ? `请在已登录的 Chrome 中点击扩展“RAP2 MCP Session Sync → 一键同步到 MCP”（同步接口 ${syncEndpoint}，扩展目录 ${extensionDir}），同步成功后直接重试，无需重启 MCP 客户端。`
+  : `请更新本地会话文件 ${sessionFile}（或环境变量 RAP2_COOKIE）后直接重试。`;
 
 const client = new Rap2Client({
   baseUrl,
@@ -47,7 +54,7 @@ function createServer(): McpServer {
   const server = new McpServer({ name: 'rap2-reader', version: '1.0.0' });
 
   server.registerTool('get_auth_status', {
-    description: '只读：检查当前 RAP2 登录会话状态、会话来源与过期提示（不返回任何 Cookie 明文）。',
+    description: '只读：检查当前 RAP2 登录会话状态、会话来源与扩展同步入口（不返回任何 Cookie 明文）。',
     inputSchema: z.object({}),
   }, async () =>
     safeRun(async () => {
@@ -61,7 +68,8 @@ function createServer(): McpServer {
         updatedAt: localStatus.updatedAt ?? null,
         cookieNames: localStatus.cookieNames,
         account: remoteCheck.account ?? localStatus.account ?? null,
-        loginCommand,
+        syncEndpoint,
+        extensionDir,
       };
     }));
 
@@ -106,6 +114,21 @@ function createServer(): McpServer {
 }
 
 // stdout belongs exclusively to MCP JSON-RPC; diagnostics go to stderr.
+if (syncPort > 0 && baseUrl.trim()) {
+  startSyncServer({
+    baseUrl,
+    loginUrl,
+    sessionFile,
+    fallbackCookie: process.env.RAP2_COOKIE ?? '',
+    port: syncPort,
+    ignoreAddressInUse: true,
+    unref: true,
+    onLog: (msg) => console.error(msg),
+  }).catch((error) => {
+    console.error('RAP2 本地同步服务启动失败：', error instanceof Error ? error.message : String(error));
+  });
+}
+
 try {
   serveStdio(createServer, {
     onerror: (error) => {

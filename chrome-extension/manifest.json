@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "RAP2 MCP Session Sync",
+  "version": "1.0.0",
+  "description": "将当前浏览器中已登录的 RAP2 会话 Cookie 一键同步到本地 rap2-reader-mcp",
+  "permissions": ["cookies", "storage"],
+  "host_permissions": [
+    "http://rap2.1000ku.cn/*",
+    "http://rap2.1000ku.cn:38080/*",
+    "http://127.0.0.1:38991/*"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "一键同步 RAP2 登录态到 MCP"
+  }
+}

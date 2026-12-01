@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>RAP2 MCP Session Sync</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main class="panel">
+      <header class="header">
+        <div class="title-row">
+          <h1>RAP2 MCP 会话同步</h1>
+          <span id="service-badge" class="badge badge--muted">检测中</span>
+        </div>
+        <p class="subtitle">复用当前浏览器登录态，无需复制 Cookie 或重启客户端</p>
+      </header>
+
+      <section class="card">
+        <div class="meta-row">
+          <span class="meta-label">浏览器 Cookie</span>
+          <span id="browser-cookies" class="meta-value">检测中...</span>
+        </div>
+        <div class="meta-row">
+          <span class="meta-label">MCP 当前会话</span>
+          <span id="mcp-session" class="meta-value">检测中...</span>
+        </div>
+      </section>
+
+      <div id="status-box" class="status status--info" role="status">
+        准备就绪，点击下方按钮同步当前登录态。
+      </div>
+
+      <div class="actions">
+        <button id="sync-btn" class="btn btn--primary" type="button">一键同步到 MCP</button>
+        <button id="open-login-btn" class="btn btn--secondary" type="button">打开 RAP2 登录页</button>
+      </div>
+
+      <details class="settings">
+        <summary>地址设置</summary>
+        <div class="settings-body">
+          <label class="field">
+            <span>RAP2 后端 API 地址</span>
+            <input id="api-url-input" type="url" placeholder="http://rap2.1000ku.cn:38080" />
+          </label>
+          <label class="field">
+            <span>RAP2 前端登录页地址</span>
+            <input id="login-url-input" type="url" placeholder="http://rap2.1000ku.cn" />
+          </label>
+          <label class="field">
+            <span>本地 MCP 同步地址</span>
+            <input id="sync-url-input" type="url" placeholder="http://127.0.0.1:38991" />
+          </label>
+          <div class="settings-actions">
+            <button id="save-settings-btn" class="btn btn--small" type="button">保存设置</button>
+            <button id="reset-settings-btn" class="btn btn--small btn--ghost" type="button">恢复默认</button>
+          </div>
+        </div>
+      </details>
+    </main>
+    <script src="popup.js"></script>
+  </body>
+</html>
